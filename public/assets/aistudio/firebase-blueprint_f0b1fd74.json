@@ -1,0 +1,460 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with PII isolation and active tenant reference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "activeOrgId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Tenant organization (Haras, CTE, Hipica, or Owner property) in 'organizacoes'.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "type": { "type": "string", "enum": ["HARAS", "CTE", "HIPICA", "PROPRIETARIO"] },
+        "city": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "financeViewerUids": { "type": "array" },
+        "lastInviteCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["ownerId", "name", "type", "city", "memberUids", "financeViewerUids", "createdAt", "updatedAt"]
+    },
+    "OrgInvite": {
+      "title": "OrgInvite",
+      "description": "Shareable team invite code in 'convites' allowing authenticated staff to join a Haras/CTE.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "orgName": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "VETERINARIO", "TREINADOR", "TRATADOR"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "orgName", "ownerId", "role", "active", "createdAt", "updatedAt"]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Organization user membership and RBAC role in 'organizacoes/{orgId}/usuarios'.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "VETERINARIO", "TREINADOR", "TRATADOR"] },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "ownerId", "memberUid", "displayName", "email", "role", "memberUids", "createdAt", "updatedAt"]
+    },
+    "Horse": {
+      "title": "Horse",
+      "description": "Full horse dossier in 'cavalos' including pedigree, location, and boarding link.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "organization_id": { "type": "string", "description": "Tenant organization ID for multi-tenant isolation." },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "name": { "type": "string" },
+        "registrationNumber": { "type": "string" },
+        "microchip": { "type": "string" },
+        "coat": { "type": "string" },
+        "sex": { "type": "string", "enum": ["GARANHAO", "EGUA", "CASTRADO"] },
+        "birthDate": { "type": "string" },
+        "breed": { "type": "string" },
+        "category": { "type": "string", "enum": ["POTRO", "MATRIZ", "REPRODUTOR", "PISTA", "PASSEIO", "PENSIONISTA"] },
+        "location": { "type": "string" },
+        "status": { "type": "string", "enum": ["ATIVO", "TRATAMENTO", "DESCANSO", "INATIVO"] },
+        "sireName": { "type": "string" },
+        "damName": { "type": "string" },
+        "paternalGrandsire": { "type": "string" },
+        "paternalGranddam": { "type": "string" },
+        "maternalGrandsire": { "type": "string" },
+        "maternalGranddam": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "photoUri": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "organization_id", "ownerId", "memberUids", "name", "registrationNumber", "microchip", "coat", "sex", "birthDate", "breed", "category", "location", "status", "sireName", "damName", "paternalGrandsire", "paternalGranddam", "maternalGrandsire", "maternalGranddam", "notes", "createdAt", "updatedAt"]
+    },
+    "FinancialEntry": {
+      "title": "FinancialEntry",
+      "description": "Cash-flow and cost allocation entry in 'movimentacoes_financeiras'.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "organization_id": { "type": "string", "description": "Tenant organization ID for multi-tenant isolation." },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "financeViewerUids": { "type": "array" },
+        "entryType": { "type": "string", "enum": ["DESPESA", "RECEITA"] },
+        "category": { "type": "string", "enum": ["RACAO", "VETERINARIO", "FERRAGEAMENTO", "SUPLEMENTOS", "PENSAO", "PROVA_FRETE", "MANUTENCAO", "OUTROS"] },
+        "description": { "type": "string" },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["PAGO", "PENDENTE", "ATRASADO"] },
+        "paymentMethod": { "type": "string" },
+        "allocationType": { "type": "string", "enum": ["CAVALO_UNICO", "GRUPO_CAVALOS", "CUSTO_GERAL"] },
+        "horseIds": { "type": "array" },
+        "horseNamesSummary": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "dateMillis": { "type": "integer" },
+        "notes": { "type": "string" },
+        "reversed": { "type": "boolean" },
+        "reversalReason": { "type": "string" },
+        "reversedBy": { "type": "string" },
+        "reversedAtMillis": { "type": "integer" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "organization_id", "ownerId", "memberUids", "financeViewerUids", "entryType", "category", "description", "totalAmount", "status", "paymentMethod", "allocationType", "horseIds", "horseNamesSummary", "monthKey", "dateMillis", "notes", "createdAt", "updatedAt"]
+    },
+    "HealthRecord": {
+      "title": "HealthRecord",
+      "description": "Veterinary, vaccine, AIE/Mormo (GTA), and farrier records in 'registros_saude'.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "horseId": { "type": "string" },
+        "horseName": { "type": "string" },
+        "recordType": { "type": "string", "enum": ["VACINA", "VERMIFUGO", "EXAME_AIE", "EXAME_MORMO", "FERRAGEAMENTO", "CONSULTA", "TRATAMENTO"] },
+        "title": { "type": "string" },
+        "productOrDetail": { "type": "string" },
+        "batch": { "type": "string" },
+        "batchExpiryMillis": { "type": "integer" },
+        "invoiceRef": { "type": "string" },
+        "supplier": { "type": "string" },
+        "dose": { "type": "string" },
+        "professional": { "type": "string" },
+        "appliedDateMillis": { "type": "integer" },
+        "nextDueDateMillis": { "type": "integer" },
+        "cost": { "type": "number" },
+        "completed": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "ownerId", "memberUids", "horseId", "horseName", "recordType", "title", "productOrDetail", "batch", "dose", "professional", "appliedDateMillis", "cost", "completed", "notes", "createdAt", "updatedAt"]
+    },
+    "FeedItem": {
+      "title": "FeedItem",
+      "description": "Feed, hay, supplement, medicine, and stable stock in 'estoque_insumos'.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "name": { "type": "string" },
+        "category": { "type": "string", "enum": ["RACAO", "FENO", "SUPLEMENTO", "MEDICAMENTO", "COCHEIRA"] },
+        "subType": { "type": "string" },
+        "unit": { "type": "string" },
+        "stockQty": { "type": "number" },
+        "minStockQty": { "type": "number" },
+        "avgUnitPrice": { "type": "number" },
+        "lastSupplier": { "type": "string" },
+        "lastInvoice": { "type": "string" },
+        "batchNumber": { "type": "string" },
+        "expiryDateMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "ownerId", "memberUids", "name", "category", "subType", "unit", "stockQty", "minStockQty", "avgUnitPrice", "lastSupplier", "lastInvoice", "createdAt", "updatedAt"]
+    },
+    "DietPlan": {
+      "title": "DietPlan",
+      "description": "Individual daily feeding schedule per horse in 'dietas'.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "horseId": { "type": "string" },
+        "horseName": { "type": "string" },
+        "feedItemId": { "type": "string" },
+        "feedItemName": { "type": "string" },
+        "unit": { "type": "string" },
+        "morningQty": { "type": "number" },
+        "afternoonQty": { "type": "number" },
+        "nightQty": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "ownerId", "memberUids", "horseId", "horseName", "feedItemId", "feedItemName", "unit", "morningQty", "afternoonQty", "nightQty", "active", "createdAt", "updatedAt"]
+    },
+    "FeedLog": {
+      "title": "FeedLog",
+      "description": "Confirmed feeding log triggering stock deduction and cost allocation in 'registros_trato'.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "horseId": { "type": "string" },
+        "horseName": { "type": "string" },
+        "feedItemId": { "type": "string" },
+        "feedItemName": { "type": "string" },
+        "period": { "type": "string", "enum": ["MANHA", "TARDE", "NOITE"] },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string" },
+        "calculatedCost": { "type": "number" },
+        "confirmedBy": { "type": "string" },
+        "logDateStr": { "type": "string" },
+        "reversed": { "type": "boolean" },
+        "reversalReason": { "type": "string" },
+        "reversedBy": { "type": "string" },
+        "reversedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "ownerId", "memberUids", "horseId", "horseName", "feedItemId", "feedItemName", "period", "quantity", "unit", "calculatedCost", "confirmedBy", "logDateStr", "createdAt", "updatedAt"]
+    },
+    "BoardingClient": {
+      "title": "BoardingClient",
+      "description": "CTE/Haras boarding and training clients in 'clientes_pensao'.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "financeViewerUids": { "type": "array" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "monthlyBoardingFee": { "type": "number" },
+        "monthlyTrainingFee": { "type": "number" },
+        "dueDay": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "ownerId", "memberUids", "financeViewerUids", "name", "phone", "email", "monthlyBoardingFee", "monthlyTrainingFee", "dueDay", "active", "notes", "createdAt", "updatedAt"]
+    },
+    "ReproductionRecord": {
+      "title": "ReproductionRecord",
+      "description": "Breeding station, heat, AI, ET, ultrasound, and foaling tracking in 'reproducao'.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "mareId": { "type": "string" },
+        "mareName": { "type": "string" },
+        "stallionName": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["CIO", "INSEMINACAO", "TRANSFERENCIA_EMBRIAO", "ULTRASSOM", "PARTO"] },
+        "eventDateMillis": { "type": "integer" },
+        "expectedFoalingMillis": { "type": "integer" },
+        "result": { "type": "string" },
+        "veterinarian": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "ownerId", "memberUids", "mareId", "mareName", "stallionName", "eventType", "eventDateMillis", "result", "veterinarian", "notes", "createdAt", "updatedAt"]
+    },
+    "TrainingRecord": {
+      "title": "TrainingRecord",
+      "description": "Daily training sessions and competition results in 'treinos'.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "horseId": { "type": "string" },
+        "horseName": { "type": "string" },
+        "recordKind": { "type": "string", "enum": ["TREINO", "COMPETICAO"] },
+        "modality": { "type": "string" },
+        "intensity": { "type": "string" },
+        "durationMinutes": { "type": "integer" },
+        "eventName": { "type": "string" },
+        "placement": { "type": "string" },
+        "prizeAmount": { "type": "number" },
+        "entryCost": { "type": "number" },
+        "trainerName": { "type": "string" },
+        "dateMillis": { "type": "integer" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "ownerId", "memberUids", "horseId", "horseName", "recordKind", "modality", "intensity", "durationMinutes", "eventName", "placement", "prizeAmount", "entryCost", "trainerName", "dateMillis", "notes", "createdAt", "updatedAt"]
+    },
+    "StableIncident": {
+      "title": "StableIncident",
+      "description": "Quick stable occurrence and stall movement log in 'ocorrencias'.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "horseId": { "type": "string" },
+        "horseName": { "type": "string" },
+        "incidentType": { "type": "string", "enum": ["MANQUEIRA", "RECUSA_TRATO", "MOVIMENTACAO_BAIA", "OBSERVACAO"] },
+        "description": { "type": "string" },
+        "newLocation": { "type": "string" },
+        "reportedBy": { "type": "string" },
+        "resolved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "ownerId", "memberUids", "horseId", "horseName", "incidentType", "description", "reportedBy", "resolved", "createdAt", "updatedAt"]
+    },
+    "HorseMovement": {
+      "title": "HorseMovement",
+      "description": "Horse stall, paddock, entry, departure, and sale history in 'movimentacoes_cavalos'.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "horseId": { "type": "string" },
+        "horseName": { "type": "string" },
+        "movementType": { "type": "string", "enum": ["ENTRADA", "SAIDA", "BAIA_PIQUETE", "VENDA", "ATUALIZACAO_STATUS"] },
+        "fromLocation": { "type": "string" },
+        "toLocation": { "type": "string" },
+        "statusLabel": { "type": "string" },
+        "responsibleName": { "type": "string" },
+        "reason": { "type": "string" },
+        "movementDateMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "ownerId", "memberUids", "horseId", "horseName", "movementType", "fromLocation", "toLocation", "statusLabel", "responsibleName", "reason", "movementDateMillis", "createdAt", "updatedAt"]
+    },
+    "MaintenanceTask": {
+      "title": "MaintenanceTask",
+      "description": "Property infrastructure and equipment maintenance tasks in 'manutencao'.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "title": { "type": "string" },
+        "area": { "type": "string", "enum": ["CERCA", "BEBEDOURO", "BAIA", "PISTA", "PASTO", "EQUIPAMENTO", "OUTROS"] },
+        "priority": { "type": "string", "enum": ["BAIXA", "MEDIA", "ALTA", "URGENTE"] },
+        "status": { "type": "string", "enum": ["ABERTO", "EM_ANDAMENTO", "RESOLVIDO"] },
+        "description": { "type": "string" },
+        "reportedBy": { "type": "string" },
+        "assignedTo": { "type": "string" },
+        "resolvedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "ownerId", "memberUids", "title", "area", "priority", "status", "description", "reportedBy", "assignedTo", "createdAt", "updatedAt"]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Immutable operational audit log in 'auditoria'.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "actionType": { "type": "string" },
+        "entityLabel": { "type": "string" },
+        "summary": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "reason": { "type": "string" },
+        "eventDateMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "ownerId", "memberUids", "actionType", "entityLabel", "summary", "actorName", "actorUid", "reason", "eventDateMillis", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/usuarios/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user account profile (PII isolated to owner)."
+    },
+    "/organizacoes/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Multi-tenant organization document (Haras / CTE / Hipica)."
+    },
+    "/organizacoes/{orgId}/usuarios/{usuarioId}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "Organization team members and role permissions (ADMIN, VETERINARIO, TREINADOR, TRATADOR)."
+    },
+    "/organizacoes/{orgId}/cavalos/{cavaloId}": {
+      "schema": { "$ref": "#/entities/Horse" },
+      "description": "Organization horse herd registry."
+    },
+    "/organizacoes/{orgId}/movimentacoes_financeiras/{movimentacaoId}": {
+      "schema": { "$ref": "#/entities/FinancialEntry" },
+      "description": "Cash flow and allocated horse/group/general financial transactions."
+    },
+    "/organizacoes/{orgId}/registros_saude/{registroId}": {
+      "schema": { "$ref": "#/entities/HealthRecord" },
+      "description": "Veterinary, vaccine, AIE/Mormo (GTA), and farrier records."
+    },
+    "/organizacoes/{orgId}/estoque_insumos/{insumoId}": {
+      "schema": { "$ref": "#/entities/FeedItem" },
+      "description": "Feed, hay, supplement, medicine, and stable stock."
+    },
+    "/organizacoes/{orgId}/dietas/{dietaId}": {
+      "schema": { "$ref": "#/entities/DietPlan" },
+      "description": "Individual daily feeding plans per horse."
+    },
+    "/organizacoes/{orgId}/registros_trato/{tratoId}": {
+      "schema": { "$ref": "#/entities/FeedLog" },
+      "description": "Confirmed daily feeding logs with stock deduction."
+    },
+    "/organizacoes/{orgId}/clientes_pensao/{clienteId}": {
+      "schema": { "$ref": "#/entities/BoardingClient" },
+      "description": "CTE boarding and training clients."
+    },
+    "/organizacoes/{orgId}/reproducao/{reproducaoId}": {
+      "schema": { "$ref": "#/entities/ReproductionRecord" },
+      "description": "Reproduction and genetics events."
+    },
+    "/organizacoes/{orgId}/treinos/{treinoId}": {
+      "schema": { "$ref": "#/entities/TrainingRecord" },
+      "description": "Daily training and competition logs."
+    },
+    "/organizacoes/{orgId}/ocorrencias/{ocorrenciaId}": {
+      "schema": { "$ref": "#/entities/StableIncident" },
+      "description": "Stable handler occurrences and stall movements."
+    },
+    "/organizacoes/{orgId}/movimentacoes_cavalos/{movId}": {
+      "schema": { "$ref": "#/entities/HorseMovement" },
+      "description": "Horse movement and location change audit history."
+    },
+    "/organizacoes/{orgId}/manutencao/{taskId}": {
+      "schema": { "$ref": "#/entities/MaintenanceTask" },
+      "description": "Facility maintenance requests and status tracking."
+    },
+    "/organizacoes/{orgId}/auditoria/{auditId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Immutable audit log for reversals and key mutations."
+    },
+    "/convites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/OrgInvite" },
+      "description": "Team invite codes for joining an existing organization."
+    }
+  }
+}

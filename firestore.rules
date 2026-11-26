@@ -1,0 +1,931 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBoundedUidList(listVal) {
+      return listVal is list && listVal.size() >= 1 && listVal.size() <= 25 && listVal[0] is string;
+    }
+
+    function isOptionalBoundedIdList(listVal) {
+      return listVal is list && listVal.size() <= 100 && (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    function hasValidTimestampsOnCreate(data) {
+      return data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function hasValidTimestampsOnUpdate(data, prev) {
+      return data.createdAt == prev.createdAt &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isOrgMember(orgId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/organizacoes/$(orgId)) &&
+             request.auth.uid in get(/databases/$(database)/documents/organizacoes/$(orgId)).data.memberUids;
+    }
+
+    function isOrgFinanceViewer(orgId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/organizacoes/$(orgId)) &&
+             request.auth.uid in get(/databases/$(database)/documents/organizacoes/$(orgId)).data.financeViewerUids;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             data.email is string && data.email.size() <= 150 &&
+             (!('activeOrgId' in data) || (data.activeOrgId is string && data.activeOrgId.size() <= 128));
+    }
+
+    function isValidOrganization(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             data.type in ['HARAS', 'CTE', 'HIPICA', 'PROPRIETARIO'] &&
+             data.city is string && data.city.size() <= 80 &&
+             isBoundedUidList(data.memberUids) &&
+             isBoundedUidList(data.financeViewerUids) &&
+             data.ownerId in data.memberUids &&
+             data.ownerId in data.financeViewerUids &&
+             (!('lastInviteCode' in data) || (data.lastInviteCode is string && isValidId(data.lastInviteCode)));
+    }
+
+    function isValidOrgInvite(data) {
+      return data.orgId is string && data.orgId.size() >= 1 && data.orgId.size() <= 128 &&
+             data.orgName is string && data.orgName.size() >= 1 && data.orgName.size() <= 100 &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.role in ['ADMIN', 'VETERINARIO', 'TREINADOR', 'TRATADOR'] &&
+             data.active is bool;
+    }
+
+    function isRedeemingInviteForOrg(data, prev, orgId) {
+      return ('lastInviteCode' in data) &&
+             data.lastInviteCode is string &&
+             isValidId(data.lastInviteCode) &&
+             exists(/databases/$(database)/documents/convites/$(data.lastInviteCode)) &&
+             get(/databases/$(database)/documents/convites/$(data.lastInviteCode)).data.active == true &&
+             get(/databases/$(database)/documents/convites/$(data.lastInviteCode)).data.orgId == orgId &&
+             request.auth.uid in data.memberUids &&
+             data.memberUids.hasAll(prev.memberUids) &&
+             data.memberUids.size() <= prev.memberUids.size() + 1 &&
+             (
+               get(/databases/$(database)/documents/convites/$(data.lastInviteCode)).data.role == 'ADMIN'
+                 ? (request.auth.uid in data.financeViewerUids && data.financeViewerUids.hasAll(prev.financeViewerUids) && data.financeViewerUids.size() <= prev.financeViewerUids.size() + 1)
+                 : data.financeViewerUids == prev.financeViewerUids
+             );
+    }
+
+    function isValidTeamMember(data, orgId) {
+      return data.orgId == orgId &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.memberUid is string && data.memberUid.size() >= 1 && data.memberUid.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             data.email is string && data.email.size() <= 150 &&
+             data.role in ['ADMIN', 'VETERINARIO', 'TREINADOR', 'TRATADOR'] &&
+             isBoundedUidList(data.memberUids);
+    }
+
+    function isValidHorse(data, orgId) {
+      return data.orgId == orgId &&
+             (!('organization_id' in data) || (data.organization_id is string && data.organization_id == orgId)) &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUidList(data.memberUids) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.registrationNumber is string && data.registrationNumber.size() <= 60 &&
+             data.microchip is string && data.microchip.size() <= 60 &&
+             data.coat is string && data.coat.size() <= 50 &&
+             data.sex in ['GARANHAO', 'EGUA', 'CASTRADO'] &&
+             data.birthDate is string && data.birthDate.size() <= 20 &&
+             data.breed is string && data.breed.size() <= 60 &&
+             data.category in ['POTRO', 'MATRIZ', 'REPRODUTOR', 'PISTA', 'PASSEIO', 'PENSIONISTA'] &&
+             data.location is string && data.location.size() <= 80 &&
+             data.status in ['ATIVO', 'TRATAMENTO', 'DESCANSO', 'INATIVO'] &&
+             data.sireName is string && data.sireName.size() <= 80 &&
+             data.damName is string && data.damName.size() <= 80 &&
+             data.paternalGrandsire is string && data.paternalGrandsire.size() <= 80 &&
+             data.paternalGranddam is string && data.paternalGranddam.size() <= 80 &&
+             data.maternalGrandsire is string && data.maternalGrandsire.size() <= 80 &&
+             data.maternalGranddam is string && data.maternalGranddam.size() <= 80 &&
+             (!('clientId' in data) || (data.clientId is string && data.clientId.size() <= 128)) &&
+             (!('clientName' in data) || (data.clientName is string && data.clientName.size() <= 100)) &&
+             (!('photoUri' in data) || (data.photoUri is string && data.photoUri.size() <= 500)) &&
+             data.notes is string && data.notes.size() <= 500;
+    }
+
+    function isValidHealthRecord(data, orgId) {
+      return data.orgId == orgId &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUidList(data.memberUids) &&
+             data.horseId is string && data.horseId.size() >= 1 && data.horseId.size() <= 128 &&
+             data.horseName is string && data.horseName.size() >= 1 && data.horseName.size() <= 80 &&
+             data.recordType in ['VACINA', 'VERMIFUGO', 'EXAME_AIE', 'EXAME_MORMO', 'FERRAGEAMENTO', 'CONSULTA', 'TRATAMENTO'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.productOrDetail is string && data.productOrDetail.size() <= 120 &&
+             data.batch is string && data.batch.size() <= 60 &&
+             (!('batchExpiryMillis' in data) || (data.batchExpiryMillis is int && data.batchExpiryMillis >= 0)) &&
+             (!('invoiceRef' in data) || (data.invoiceRef is string && data.invoiceRef.size() <= 60)) &&
+             (!('supplier' in data) || (data.supplier is string && data.supplier.size() <= 100)) &&
+             data.dose is string && data.dose.size() <= 60 &&
+             data.professional is string && data.professional.size() <= 80 &&
+             data.appliedDateMillis is int && data.appliedDateMillis >= 0 &&
+             (!('nextDueDateMillis' in data) || (data.nextDueDateMillis is int && data.nextDueDateMillis >= 0)) &&
+             data.cost is number && data.cost >= 0 &&
+             data.completed is bool &&
+             data.notes is string && data.notes.size() <= 500;
+    }
+
+    function isValidFeedItem(data, orgId) {
+      return data.orgId == orgId &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUidList(data.memberUids) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.category in ['RACAO', 'FENO', 'SUPLEMENTO', 'MEDICAMENTO', 'COCHEIRA'] &&
+             data.subType is string && data.subType.size() <= 60 &&
+             data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 20 &&
+             data.stockQty is number && data.stockQty >= 0 &&
+             data.minStockQty is number && data.minStockQty >= 0 &&
+             data.avgUnitPrice is number && data.avgUnitPrice >= 0 &&
+             data.lastSupplier is string && data.lastSupplier.size() <= 100 &&
+             data.lastInvoice is string && data.lastInvoice.size() <= 60 &&
+             (!('batchNumber' in data) || (data.batchNumber is string && data.batchNumber.size() <= 60)) &&
+             (!('expiryDateMillis' in data) || (data.expiryDateMillis is int && data.expiryDateMillis >= 0));
+    }
+
+    function isValidDietPlan(data, orgId) {
+      return data.orgId == orgId &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUidList(data.memberUids) &&
+             data.horseId is string && data.horseId.size() >= 1 && data.horseId.size() <= 128 &&
+             data.horseName is string && data.horseName.size() >= 1 && data.horseName.size() <= 80 &&
+             data.feedItemId is string && data.feedItemId.size() >= 1 && data.feedItemId.size() <= 128 &&
+             data.feedItemName is string && data.feedItemName.size() >= 1 && data.feedItemName.size() <= 100 &&
+             data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 20 &&
+             data.morningQty is number && data.morningQty >= 0 &&
+             data.afternoonQty is number && data.afternoonQty >= 0 &&
+             data.nightQty is number && data.nightQty >= 0 &&
+             data.active is bool;
+    }
+
+    function isValidFeedLog(data, orgId) {
+      return data.orgId == orgId &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUidList(data.memberUids) &&
+             data.horseId is string && data.horseId.size() >= 1 && data.horseId.size() <= 128 &&
+             data.horseName is string && data.horseName.size() >= 1 && data.horseName.size() <= 80 &&
+             data.feedItemId is string && data.feedItemId.size() >= 1 && data.feedItemId.size() <= 128 &&
+             data.feedItemName is string && data.feedItemName.size() >= 1 && data.feedItemName.size() <= 100 &&
+             data.period in ['MANHA', 'TARDE', 'NOITE'] &&
+             data.quantity is number && data.quantity > 0 &&
+             data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 20 &&
+             data.calculatedCost is number && data.calculatedCost >= 0 &&
+             data.confirmedBy is string && data.confirmedBy.size() >= 1 && data.confirmedBy.size() <= 100 &&
+             data.logDateStr is string && data.logDateStr.size() >= 1 && data.logDateStr.size() <= 20 &&
+             (!('reversed' in data) || data.reversed is bool) &&
+             (!('reversalReason' in data) || (data.reversalReason is string && data.reversalReason.size() <= 200)) &&
+             (!('reversedBy' in data) || (data.reversedBy is string && data.reversedBy.size() <= 100)) &&
+             (!('reversedAtMillis' in data) || (data.reversedAtMillis is int && data.reversedAtMillis >= 0));
+    }
+
+    function isValidFinancialEntry(data, orgId) {
+      return data.orgId == orgId &&
+             (!('organization_id' in data) || (data.organization_id is string && data.organization_id == orgId)) &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUidList(data.memberUids) &&
+             isBoundedUidList(data.financeViewerUids) &&
+             data.entryType in ['DESPESA', 'RECEITA'] &&
+             data.category in ['RACAO', 'VETERINARIO', 'FERRAGEAMENTO', 'SUPLEMENTOS', 'PENSAO', 'PROVA_FRETE', 'MANUTENCAO', 'OUTROS'] &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 150 &&
+             data.totalAmount is number && data.totalAmount >= 0 &&
+             data.status in ['PAGO', 'PENDENTE', 'ATRASADO'] &&
+             data.paymentMethod is string && data.paymentMethod.size() <= 50 &&
+             data.allocationType in ['CAVALO_UNICO', 'GRUPO_CAVALOS', 'CUSTO_GERAL'] &&
+             isOptionalBoundedIdList(data.horseIds) &&
+             data.horseNamesSummary is string && data.horseNamesSummary.size() <= 200 &&
+             (!('clientId' in data) || (data.clientId is string && data.clientId.size() <= 128)) &&
+             (!('clientName' in data) || (data.clientName is string && data.clientName.size() <= 100)) &&
+             data.monthKey is string && data.monthKey.size() >= 1 && data.monthKey.size() <= 10 &&
+             data.dateMillis is int && data.dateMillis >= 0 &&
+             data.notes is string && data.notes.size() <= 400 &&
+             (!('reversed' in data) || data.reversed is bool) &&
+             (!('reversalReason' in data) || (data.reversalReason is string && data.reversalReason.size() <= 200)) &&
+             (!('reversedBy' in data) || (data.reversedBy is string && data.reversedBy.size() <= 100)) &&
+             (!('reversedAtMillis' in data) || (data.reversedAtMillis is int && data.reversedAtMillis >= 0)) &&
+             (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 100));
+    }
+
+    function isValidBoardingClient(data, orgId) {
+      return data.orgId == orgId &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUidList(data.memberUids) &&
+             isBoundedUidList(data.financeViewerUids) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.phone is string && data.phone.size() <= 30 &&
+             data.email is string && data.email.size() <= 120 &&
+             data.monthlyBoardingFee is number && data.monthlyBoardingFee >= 0 &&
+             data.monthlyTrainingFee is number && data.monthlyTrainingFee >= 0 &&
+             data.dueDay is int && data.dueDay >= 1 && data.dueDay <= 31 &&
+             data.active is bool &&
+             data.notes is string && data.notes.size() <= 400;
+    }
+
+    function isValidReproductionRecord(data, orgId) {
+      return data.orgId == orgId &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUidList(data.memberUids) &&
+             data.mareId is string && data.mareId.size() >= 1 && data.mareId.size() <= 128 &&
+             data.mareName is string && data.mareName.size() >= 1 && data.mareName.size() <= 80 &&
+             data.stallionName is string && data.stallionName.size() <= 80 &&
+             data.eventType in ['CIO', 'INSEMINACAO', 'TRANSFERENCIA_EMBRIAO', 'ULTRASSOM', 'PARTO'] &&
+             data.eventDateMillis is int && data.eventDateMillis >= 0 &&
+             (!('expectedFoalingMillis' in data) || (data.expectedFoalingMillis is int && data.expectedFoalingMillis >= 0)) &&
+             data.result is string && data.result.size() <= 80 &&
+             data.veterinarian is string && data.veterinarian.size() <= 80 &&
+             data.notes is string && data.notes.size() <= 400;
+    }
+
+    function isValidTrainingRecord(data, orgId) {
+      return data.orgId == orgId &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUidList(data.memberUids) &&
+             data.horseId is string && data.horseId.size() >= 1 && data.horseId.size() <= 128 &&
+             data.horseName is string && data.horseName.size() >= 1 && data.horseName.size() <= 80 &&
+             data.recordKind in ['TREINO', 'COMPETICAO'] &&
+             data.modality is string && data.modality.size() >= 1 && data.modality.size() <= 60 &&
+             data.intensity is string && data.intensity.size() <= 30 &&
+             data.durationMinutes is int && data.durationMinutes >= 0 &&
+             data.eventName is string && data.eventName.size() <= 120 &&
+             data.placement is string && data.placement.size() <= 60 &&
+             data.prizeAmount is number && data.prizeAmount >= 0 &&
+             data.entryCost is number && data.entryCost >= 0 &&
+             data.trainerName is string && data.trainerName.size() <= 80 &&
+             data.dateMillis is int && data.dateMillis >= 0 &&
+             data.notes is string && data.notes.size() <= 400;
+    }
+
+    function isValidStableIncident(data, orgId) {
+      return data.orgId == orgId &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUidList(data.memberUids) &&
+             data.horseId is string && data.horseId.size() >= 1 && data.horseId.size() <= 128 &&
+             data.horseName is string && data.horseName.size() >= 1 && data.horseName.size() <= 80 &&
+             data.incidentType in ['MANQUEIRA', 'RECUSA_TRATO', 'MOVIMENTACAO_BAIA', 'OBSERVACAO'] &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 300 &&
+             (!('newLocation' in data) || (data.newLocation is string && data.newLocation.size() <= 80)) &&
+             data.reportedBy is string && data.reportedBy.size() >= 1 && data.reportedBy.size() <= 100 &&
+             data.resolved is bool;
+    }
+
+    function isValidHorseMovement(data, orgId) {
+      return data.orgId == orgId &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUidList(data.memberUids) &&
+             data.horseId is string && data.horseId.size() >= 1 && data.horseId.size() <= 128 &&
+             data.horseName is string && data.horseName.size() >= 1 && data.horseName.size() <= 80 &&
+             data.movementType in ['ENTRADA', 'SAIDA', 'BAIA_PIQUETE', 'VENDA', 'ATUALIZACAO_STATUS'] &&
+             data.fromLocation is string && data.fromLocation.size() <= 80 &&
+             data.toLocation is string && data.toLocation.size() <= 80 &&
+             data.statusLabel is string && data.statusLabel.size() <= 40 &&
+             data.responsibleName is string && data.responsibleName.size() >= 1 && data.responsibleName.size() <= 100 &&
+             data.reason is string && data.reason.size() <= 300 &&
+             data.movementDateMillis is int && data.movementDateMillis >= 0;
+    }
+
+    function isValidMaintenanceTask(data, orgId) {
+      return data.orgId == orgId &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUidList(data.memberUids) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.area in ['CERCA', 'BEBEDOURO', 'BAIA', 'PISTA', 'PASTO', 'EQUIPAMENTO', 'OUTROS'] &&
+             data.priority in ['BAIXA', 'MEDIA', 'ALTA', 'URGENTE'] &&
+             data.status in ['ABERTO', 'EM_ANDAMENTO', 'RESOLVIDO'] &&
+             data.description is string && data.description.size() <= 400 &&
+             data.reportedBy is string && data.reportedBy.size() >= 1 && data.reportedBy.size() <= 100 &&
+             data.assignedTo is string && data.assignedTo.size() <= 100 &&
+             (!('resolvedAtMillis' in data) || (data.resolvedAtMillis is int && data.resolvedAtMillis >= 0));
+    }
+
+    function isValidAuditLogEntry(data, orgId) {
+      return data.orgId == orgId &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUidList(data.memberUids) &&
+             data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 60 &&
+             data.entityLabel is string && data.entityLabel.size() >= 1 && data.entityLabel.size() <= 80 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 240 &&
+             data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100 &&
+             data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+             data.reason is string && data.reason.size() <= 200 &&
+             data.eventDateMillis is int && data.eventDateMillis >= 0;
+    }
+
+    function isValidBackupSchedule(data, orgId) {
+      return data.orgId == orgId &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUidList(data.memberUids) &&
+             isBoundedUidList(data.financeViewerUids) &&
+             data.enabled is bool &&
+             data.dayOfWeek is int && data.dayOfWeek >= 0 && data.dayOfWeek <= 6 &&
+             data.timeOfDay is string && data.timeOfDay.size() == 5 && data.timeOfDay.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') &&
+             data.includePlantel is bool &&
+             data.includeFinanceiro is bool &&
+             (!('lastRunMillis' in data) || (data.lastRunMillis is int && data.lastRunMillis >= 0)) &&
+             data.nextRunMillis is int && data.nextRunMillis >= 0 &&
+             data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 100;
+    }
+
+    function isValidBackupRecord(data, orgId) {
+      return data.orgId == orgId &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUidList(data.memberUids) &&
+             isBoundedUidList(data.financeViewerUids) &&
+             data.triggerType in ['AGENDADO', 'MANUAL'] &&
+             data.status in ['SUCESSO', 'ERRO'] &&
+             data.plantelCount is int && data.plantelCount >= 0 &&
+             data.financeiroCount is int && data.financeiroCount >= 0 &&
+             data.plantelPath is string && data.plantelPath.size() <= 300 &&
+             data.financeiroPath is string && data.financeiroPath.size() <= 300 &&
+             data.plantelUrl is string && data.plantelUrl.size() <= 1000 &&
+             data.financeiroUrl is string && data.financeiroUrl.size() <= 1000 &&
+             data.totalBytes is int && data.totalBytes >= 0 &&
+             data.executedBy is string && data.executedBy.size() >= 1 && data.executedBy.size() <= 100 &&
+             data.executedAtMillis is int && data.executedAtMillis >= 0 &&
+             data.errorMessage is string && data.errorMessage.size() <= 300;
+    }
+
+    function isValidWhatsAppReminder(data, orgId) {
+      return data.orgId == orgId &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUidList(data.memberUids) &&
+             data.horseId is string && data.horseId.size() >= 1 && data.horseId.size() <= 128 &&
+             data.horseName is string && data.horseName.size() >= 1 && data.horseName.size() <= 80 &&
+             (!('healthRecordId' in data) || (data.healthRecordId is string && data.healthRecordId.size() <= 128)) &&
+             data.procedureType in ['VACINA', 'VERMIFUGO'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 100 &&
+             data.recipientPhone is string && data.recipientPhone.size() >= 8 && data.recipientPhone.size() <= 25 &&
+             data.scheduledAtMillis is int && data.scheduledAtMillis >= 0 &&
+             data.advanceDays is int && data.advanceDays >= 0 && data.advanceDays <= 90 &&
+             data.dueDateMillis is int && data.dueDateMillis >= 0 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+             data.status in ['AGENDADO', 'ENVIADO', 'ERRO', 'CANCELADO'] &&
+             (!('sentAtMillis' in data) || (data.sentAtMillis is int && data.sentAtMillis >= 0)) &&
+             (!('providerMessageId' in data) || (data.providerMessageId is string && data.providerMessageId.size() <= 128)) &&
+             data.lastError is string && data.lastError.size() <= 300 &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 100;
+    }
+
+    function isValidTrainingScheduleConfig(data, orgId) {
+      return data.orgId == orgId &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             isBoundedUidList(data.memberUids) &&
+             data.trainingDays is list &&
+             data.trainingDays.size() <= 7 &&
+             data.trainingDays.hasOnly([0, 1, 2, 3, 4, 5, 6]) &&
+             (data.trainingDays.size() == 0 || (data.trainingDays[0] is int && data.trainingDays[0] >= 0 && data.trainingDays[0] <= 6)) &&
+             data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 100;
+    }
+
+    match /usuarios/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == existing().userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'activeOrgId', 'createdAt', 'updatedAt']) &&
+                       hasValidTimestampsOnCreate(incoming()) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'activeOrgId', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    match /organizacoes/{orgId} {
+      allow get: if isSignedIn() && isValidId(orgId) && request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(orgId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerId', 'name', 'type', 'city', 'memberUids', 'financeViewerUids', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'name', 'type', 'city', 'memberUids', 'financeViewerUids', 'lastInviteCode', 'createdAt', 'updatedAt']) &&
+                       hasValidTimestampsOnCreate(incoming()) &&
+                       isValidOrganization(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(orgId) &&
+                       isValidOrganization(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                       (
+                         (
+                           request.auth.uid == existing().ownerId &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'city', 'memberUids', 'financeViewerUids', 'lastInviteCode', 'updatedAt'])
+                         ) ||
+                         (
+                           isRedeemingInviteForOrg(incoming(), existing(), orgId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'financeViewerUids', 'lastInviteCode', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(orgId) && request.auth.uid == existing().ownerId;
+
+      match /usuarios/{usuarioId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(usuarioId) && ((usuarioId == request.auth.uid && isOrgMember(orgId)) || (resource != null && request.auth.uid in existing().memberUids));
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(usuarioId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerId', 'memberUid', 'displayName', 'email', 'role', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerId', 'memberUid', 'displayName', 'email', 'role', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidTeamMember(incoming(), orgId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().ownerId == get(/databases/$(database)/documents/organizacoes/$(orgId)).data.ownerId &&
+                         (
+                           isOrgFinanceViewer(orgId) ||
+                           (usuarioId == request.auth.uid && incoming().memberUid == request.auth.uid && isOrgMember(orgId))
+                         );
+
+        allow update: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(usuarioId) &&
+                         isValidTeamMember(incoming(), orgId) &&
+                         isOrgFinanceViewer(orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().memberUid == existing().memberUid &&
+                         hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'role', 'memberUids', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(usuarioId) && request.auth.uid == existing().ownerId;
+      }
+
+      match /cavalos/{cavaloId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(cavaloId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(cavaloId) &&
+                         incoming().keys().hasAll(['orgId', 'organization_id', 'ownerId', 'memberUids', 'name', 'registrationNumber', 'microchip', 'coat', 'sex', 'birthDate', 'breed', 'category', 'location', 'status', 'sireName', 'damName', 'paternalGrandsire', 'paternalGranddam', 'maternalGrandsire', 'maternalGranddam', 'notes', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'organization_id', 'ownerId', 'memberUids', 'name', 'registrationNumber', 'microchip', 'coat', 'sex', 'birthDate', 'breed', 'category', 'location', 'status', 'sireName', 'damName', 'paternalGrandsire', 'paternalGranddam', 'maternalGrandsire', 'maternalGranddam', 'clientId', 'clientName', 'photoUri', 'notes', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidHorse(incoming(), orgId) &&
+                         incoming().organization_id == orgId &&
+                         request.auth.uid in incoming().memberUids &&
+                         isOrgMember(orgId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(cavaloId) &&
+                         isValidHorse(incoming(), orgId) &&
+                         request.auth.uid in existing().memberUids &&
+                         incoming().orgId == existing().orgId &&
+                         (!('organization_id' in existing()) || incoming().organization_id == existing().organization_id) &&
+                         incoming().ownerId == existing().ownerId &&
+                         hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'name', 'registrationNumber', 'microchip', 'coat', 'sex', 'birthDate', 'breed', 'category', 'location', 'status', 'sireName', 'damName', 'paternalGrandsire', 'paternalGranddam', 'maternalGrandsire', 'maternalGranddam', 'clientId', 'clientName', 'photoUri', 'notes', 'memberUids', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(cavaloId) && request.auth.uid in existing().memberUids;
+      }
+
+      match /movimentacoes_financeiras/{movimentacaoId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(movimentacaoId) && request.auth.uid in existing().financeViewerUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().financeViewerUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(movimentacaoId) &&
+                         incoming().keys().hasAll(['orgId', 'organization_id', 'ownerId', 'memberUids', 'financeViewerUids', 'entryType', 'category', 'description', 'totalAmount', 'status', 'paymentMethod', 'allocationType', 'horseIds', 'horseNamesSummary', 'monthKey', 'dateMillis', 'notes', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'organization_id', 'ownerId', 'memberUids', 'financeViewerUids', 'entryType', 'category', 'description', 'totalAmount', 'status', 'paymentMethod', 'allocationType', 'horseIds', 'horseNamesSummary', 'clientId', 'clientName', 'monthKey', 'dateMillis', 'notes', 'reversed', 'reversalReason', 'reversedBy', 'reversedAtMillis', 'createdBy', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidFinancialEntry(incoming(), orgId) &&
+                         incoming().organization_id == orgId &&
+                         request.auth.uid in incoming().memberUids &&
+                         isOrgMember(orgId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(movimentacaoId) &&
+                         isValidFinancialEntry(incoming(), orgId) &&
+                         request.auth.uid in existing().financeViewerUids &&
+                         incoming().orgId == existing().orgId &&
+                         (!('organization_id' in existing()) || incoming().organization_id == existing().organization_id) &&
+                         incoming().ownerId == existing().ownerId &&
+                         hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['organization_id', 'entryType', 'category', 'description', 'totalAmount', 'status', 'paymentMethod', 'allocationType', 'horseIds', 'horseNamesSummary', 'clientId', 'clientName', 'monthKey', 'dateMillis', 'notes', 'reversed', 'reversalReason', 'reversedBy', 'reversedAtMillis', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(movimentacaoId) && request.auth.uid in existing().financeViewerUids;
+      }
+
+      match /registros_saude/{registroId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(registroId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(registroId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerId', 'memberUids', 'horseId', 'horseName', 'recordType', 'title', 'productOrDetail', 'batch', 'dose', 'professional', 'appliedDateMillis', 'cost', 'completed', 'notes', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerId', 'memberUids', 'horseId', 'horseName', 'recordType', 'title', 'productOrDetail', 'batch', 'batchExpiryMillis', 'invoiceRef', 'supplier', 'dose', 'professional', 'appliedDateMillis', 'nextDueDateMillis', 'cost', 'completed', 'notes', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidHealthRecord(incoming(), orgId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         isOrgMember(orgId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(registroId) &&
+                         isValidHealthRecord(incoming(), orgId) &&
+                         request.auth.uid in existing().memberUids &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().ownerId == existing().ownerId &&
+                         hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['horseId', 'horseName', 'recordType', 'title', 'productOrDetail', 'batch', 'batchExpiryMillis', 'invoiceRef', 'supplier', 'dose', 'professional', 'appliedDateMillis', 'nextDueDateMillis', 'cost', 'completed', 'notes', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(registroId) && request.auth.uid in existing().memberUids;
+      }
+
+      match /estoque_insumos/{insumoId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(insumoId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(insumoId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerId', 'memberUids', 'name', 'category', 'subType', 'unit', 'stockQty', 'minStockQty', 'avgUnitPrice', 'lastSupplier', 'lastInvoice', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerId', 'memberUids', 'name', 'category', 'subType', 'unit', 'stockQty', 'minStockQty', 'avgUnitPrice', 'lastSupplier', 'lastInvoice', 'batchNumber', 'expiryDateMillis', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidFeedItem(incoming(), orgId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         isOrgMember(orgId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(insumoId) &&
+                         isValidFeedItem(incoming(), orgId) &&
+                         request.auth.uid in existing().memberUids &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().ownerId == existing().ownerId &&
+                         hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'subType', 'unit', 'stockQty', 'minStockQty', 'avgUnitPrice', 'lastSupplier', 'lastInvoice', 'batchNumber', 'expiryDateMillis', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(insumoId) && request.auth.uid in existing().memberUids;
+      }
+
+      match /dietas/{dietaId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(dietaId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(dietaId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerId', 'memberUids', 'horseId', 'horseName', 'feedItemId', 'feedItemName', 'unit', 'morningQty', 'afternoonQty', 'nightQty', 'active', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerId', 'memberUids', 'horseId', 'horseName', 'feedItemId', 'feedItemName', 'unit', 'morningQty', 'afternoonQty', 'nightQty', 'active', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidDietPlan(incoming(), orgId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         isOrgMember(orgId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(dietaId) &&
+                         isValidDietPlan(incoming(), orgId) &&
+                         request.auth.uid in existing().memberUids &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().ownerId == existing().ownerId &&
+                         hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['feedItemId', 'feedItemName', 'unit', 'morningQty', 'afternoonQty', 'nightQty', 'active', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(dietaId) && request.auth.uid in existing().memberUids;
+      }
+
+      match /registros_trato/{tratoId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(tratoId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(tratoId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerId', 'memberUids', 'horseId', 'horseName', 'feedItemId', 'feedItemName', 'period', 'quantity', 'unit', 'calculatedCost', 'confirmedBy', 'logDateStr', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerId', 'memberUids', 'horseId', 'horseName', 'feedItemId', 'feedItemName', 'period', 'quantity', 'unit', 'calculatedCost', 'confirmedBy', 'logDateStr', 'reversed', 'reversalReason', 'reversedBy', 'reversedAtMillis', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidFeedLog(incoming(), orgId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         isOrgMember(orgId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(tratoId) &&
+                         isValidFeedLog(incoming(), orgId) &&
+                         request.auth.uid in existing().memberUids &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().ownerId == existing().ownerId &&
+                         (!('reversed' in existing()) || existing().reversed == false) &&
+                         incoming().reversed == true &&
+                         hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['reversed', 'reversalReason', 'reversedBy', 'reversedAtMillis', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(tratoId) && request.auth.uid in existing().memberUids;
+      }
+
+      match /clientes_pensao/{clienteId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(clienteId) && request.auth.uid in existing().financeViewerUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().financeViewerUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(clienteId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerId', 'memberUids', 'financeViewerUids', 'name', 'phone', 'email', 'monthlyBoardingFee', 'monthlyTrainingFee', 'dueDay', 'active', 'notes', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerId', 'memberUids', 'financeViewerUids', 'name', 'phone', 'email', 'monthlyBoardingFee', 'monthlyTrainingFee', 'dueDay', 'active', 'notes', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidBoardingClient(incoming(), orgId) &&
+                         request.auth.uid in incoming().financeViewerUids &&
+                         isOrgFinanceViewer(orgId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(clienteId) &&
+                         isValidBoardingClient(incoming(), orgId) &&
+                         request.auth.uid in existing().financeViewerUids &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().ownerId == existing().ownerId &&
+                         hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'email', 'monthlyBoardingFee', 'monthlyTrainingFee', 'dueDay', 'active', 'notes', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(clienteId) && request.auth.uid in existing().financeViewerUids;
+      }
+
+      match /reproducao/{reproducaoId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(reproducaoId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(reproducaoId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerId', 'memberUids', 'mareId', 'mareName', 'stallionName', 'eventType', 'eventDateMillis', 'result', 'veterinarian', 'notes', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerId', 'memberUids', 'mareId', 'mareName', 'stallionName', 'eventType', 'eventDateMillis', 'expectedFoalingMillis', 'result', 'veterinarian', 'notes', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidReproductionRecord(incoming(), orgId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         isOrgMember(orgId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(reproducaoId) &&
+                         isValidReproductionRecord(incoming(), orgId) &&
+                         request.auth.uid in existing().memberUids &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().ownerId == existing().ownerId &&
+                         hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['mareId', 'mareName', 'stallionName', 'eventType', 'eventDateMillis', 'expectedFoalingMillis', 'result', 'veterinarian', 'notes', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(reproducaoId) && request.auth.uid in existing().memberUids;
+      }
+
+      match /treinos/{treinoId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(treinoId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(treinoId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerId', 'memberUids', 'horseId', 'horseName', 'recordKind', 'modality', 'intensity', 'durationMinutes', 'eventName', 'placement', 'prizeAmount', 'entryCost', 'trainerName', 'dateMillis', 'notes', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerId', 'memberUids', 'horseId', 'horseName', 'recordKind', 'modality', 'intensity', 'durationMinutes', 'eventName', 'placement', 'prizeAmount', 'entryCost', 'trainerName', 'dateMillis', 'notes', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidTrainingRecord(incoming(), orgId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         isOrgMember(orgId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(treinoId) &&
+                         isValidTrainingRecord(incoming(), orgId) &&
+                         request.auth.uid in existing().memberUids &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().ownerId == existing().ownerId &&
+                         hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['horseId', 'horseName', 'recordKind', 'modality', 'intensity', 'durationMinutes', 'eventName', 'placement', 'prizeAmount', 'entryCost', 'trainerName', 'dateMillis', 'notes', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(treinoId) && request.auth.uid in existing().memberUids;
+      }
+
+      match /ocorrencias/{ocorrenciaId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(ocorrenciaId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(ocorrenciaId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerId', 'memberUids', 'horseId', 'horseName', 'incidentType', 'description', 'reportedBy', 'resolved', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerId', 'memberUids', 'horseId', 'horseName', 'incidentType', 'description', 'newLocation', 'reportedBy', 'resolved', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidStableIncident(incoming(), orgId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         isOrgMember(orgId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(ocorrenciaId) &&
+                         isValidStableIncident(incoming(), orgId) &&
+                         request.auth.uid in existing().memberUids &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().ownerId == existing().ownerId &&
+                         hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['resolved', 'description', 'newLocation', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(ocorrenciaId) && request.auth.uid in existing().memberUids;
+      }
+
+      match /movimentacoes_cavalos/{movId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(movId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(movId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerId', 'memberUids', 'horseId', 'horseName', 'movementType', 'fromLocation', 'toLocation', 'statusLabel', 'responsibleName', 'reason', 'movementDateMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerId', 'memberUids', 'horseId', 'horseName', 'movementType', 'fromLocation', 'toLocation', 'statusLabel', 'responsibleName', 'reason', 'movementDateMillis', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidHorseMovement(incoming(), orgId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         isOrgMember(orgId);
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(movId) && request.auth.uid in existing().memberUids;
+      }
+
+      match /manutencao/{taskId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(taskId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(taskId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerId', 'memberUids', 'title', 'area', 'priority', 'status', 'description', 'reportedBy', 'assignedTo', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerId', 'memberUids', 'title', 'area', 'priority', 'status', 'description', 'reportedBy', 'assignedTo', 'resolvedAtMillis', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidMaintenanceTask(incoming(), orgId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         isOrgMember(orgId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(taskId) &&
+                         isValidMaintenanceTask(incoming(), orgId) &&
+                         request.auth.uid in existing().memberUids &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().ownerId == existing().ownerId &&
+                         hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'area', 'priority', 'status', 'description', 'assignedTo', 'resolvedAtMillis', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(taskId) && request.auth.uid in existing().memberUids;
+      }
+
+      match /auditoria/{auditId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(auditId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(auditId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerId', 'memberUids', 'actionType', 'entityLabel', 'summary', 'actorName', 'actorUid', 'reason', 'eventDateMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerId', 'memberUids', 'actionType', 'entityLabel', 'summary', 'actorName', 'actorUid', 'reason', 'eventDateMillis', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidAuditLogEntry(incoming(), orgId) &&
+                         incoming().actorUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         isOrgMember(orgId);
+
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /configuracoes_backup/{configId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(configId) && request.auth.uid in existing().financeViewerUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().financeViewerUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(configId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerId', 'memberUids', 'financeViewerUids', 'enabled', 'dayOfWeek', 'timeOfDay', 'includePlantel', 'includeFinanceiro', 'nextRunMillis', 'updatedBy', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerId', 'memberUids', 'financeViewerUids', 'enabled', 'dayOfWeek', 'timeOfDay', 'includePlantel', 'includeFinanceiro', 'lastRunMillis', 'nextRunMillis', 'updatedBy', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidBackupSchedule(incoming(), orgId) &&
+                         incoming().ownerId == get(/databases/$(database)/documents/organizacoes/$(orgId)).data.ownerId &&
+                         request.auth.uid in incoming().financeViewerUids &&
+                         isOrgFinanceViewer(orgId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(configId) &&
+                         isValidBackupSchedule(incoming(), orgId) &&
+                         request.auth.uid in existing().financeViewerUids &&
+                         isOrgFinanceViewer(orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().ownerId == existing().ownerId &&
+                         hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'dayOfWeek', 'timeOfDay', 'includePlantel', 'includeFinanceiro', 'lastRunMillis', 'nextRunMillis', 'updatedBy', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      match /historico_backups/{backupId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(backupId) && request.auth.uid in existing().financeViewerUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().financeViewerUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(backupId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerId', 'memberUids', 'financeViewerUids', 'triggerType', 'status', 'plantelCount', 'financeiroCount', 'plantelPath', 'financeiroPath', 'plantelUrl', 'financeiroUrl', 'totalBytes', 'executedBy', 'executedAtMillis', 'errorMessage', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerId', 'memberUids', 'financeViewerUids', 'triggerType', 'status', 'plantelCount', 'financeiroCount', 'plantelPath', 'financeiroPath', 'plantelUrl', 'financeiroUrl', 'totalBytes', 'executedBy', 'executedAtMillis', 'errorMessage', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidBackupRecord(incoming(), orgId) &&
+                         incoming().ownerId == get(/databases/$(database)/documents/organizacoes/$(orgId)).data.ownerId &&
+                         request.auth.uid in incoming().financeViewerUids &&
+                         isOrgFinanceViewer(orgId);
+
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /lembretes_whatsapp/{lembreteId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(lembreteId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(lembreteId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerId', 'memberUids', 'horseId', 'horseName', 'procedureType', 'title', 'recipientName', 'recipientPhone', 'scheduledAtMillis', 'advanceDays', 'dueDateMillis', 'message', 'status', 'lastError', 'createdBy', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerId', 'memberUids', 'horseId', 'horseName', 'healthRecordId', 'procedureType', 'title', 'recipientName', 'recipientPhone', 'scheduledAtMillis', 'advanceDays', 'dueDateMillis', 'message', 'status', 'sentAtMillis', 'providerMessageId', 'lastError', 'createdBy', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidWhatsAppReminder(incoming(), orgId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         isOrgMember(orgId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(lembreteId) &&
+                         isValidWhatsAppReminder(incoming(), orgId) &&
+                         request.auth.uid in existing().memberUids &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().createdBy == existing().createdBy &&
+                         hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['recipientName', 'recipientPhone', 'scheduledAtMillis', 'advanceDays', 'dueDateMillis', 'message', 'status', 'sentAtMillis', 'providerMessageId', 'lastError', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(orgId) && isValidId(lembreteId) && request.auth.uid in existing().memberUids;
+      }
+
+      match /configuracoes_treino/{configId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(configId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(configId) &&
+                         incoming().keys().hasAll(['orgId', 'ownerId', 'memberUids', 'trainingDays', 'updatedBy', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orgId', 'ownerId', 'memberUids', 'trainingDays', 'updatedBy', 'createdAt', 'updatedAt']) &&
+                         hasValidTimestampsOnCreate(incoming()) &&
+                         isValidTrainingScheduleConfig(incoming(), orgId) &&
+                         incoming().ownerId == get(/databases/$(database)/documents/organizacoes/$(orgId)).data.ownerId &&
+                         request.auth.uid in incoming().memberUids &&
+                         isOrgMember(orgId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(orgId) && isValidId(configId) &&
+                         isValidTrainingScheduleConfig(incoming(), orgId) &&
+                         request.auth.uid in existing().memberUids &&
+                         isOrgMember(orgId) &&
+                         incoming().orgId == existing().orgId &&
+                         incoming().ownerId == existing().ownerId &&
+                         hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['trainingDays', 'memberUids', 'updatedBy', 'updatedAt']);
+
+        allow delete: if false;
+      }
+    }
+
+    match /convites/{inviteCode} {
+      allow get: if isSignedIn() && isValidId(inviteCode) && existing().active == true;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(inviteCode) &&
+                       incoming().keys().hasAll(['orgId', 'orgName', 'ownerId', 'role', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['orgId', 'orgName', 'ownerId', 'role', 'active', 'createdAt', 'updatedAt']) &&
+                       hasValidTimestampsOnCreate(incoming()) &&
+                       isValidOrgInvite(incoming()) &&
+                       incoming().ownerId == request.auth.uid &&
+                       isOrgMember(incoming().orgId);
+
+      allow update: if isSignedIn() &&
+                       isValidId(inviteCode) &&
+                       request.auth.uid == existing().ownerId &&
+                       isValidOrgInvite(incoming()) &&
+                       incoming().orgId == existing().orgId &&
+                       incoming().ownerId == existing().ownerId &&
+                       hasValidTimestampsOnUpdate(incoming(), existing()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['role', 'active', 'orgName', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(inviteCode) && request.auth.uid == existing().ownerId;
+    }
+  }
+}

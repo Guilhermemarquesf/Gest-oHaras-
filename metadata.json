@@ -1,0 +1,8 @@
+{
+  "name": "EquiGestão Pro",
+  "description": "Sistema de gestão para haras, centros de treinamento equestre (CTEs), plantel, saúde/GTA, estoque de ração, finanças, reprodução, treinos e exportação PDF/CSV.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
