@@ -21,6 +21,23 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      // iOS input focus zoom prevention and monitoring
+      (function() {
+        if (/iP(ad|hone|od)/.test(navigator.userAgent)) {
+          const addTouchStyles = function() {
+            const style = document.createElement('style');
+            style.textContent = 'input, select, textarea { font-size: 16px !important; }';
+            document.head.appendChild(style);
+          };
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', addTouchStyles);
+          } else {
+            addTouchStyles();
+          }
+        }
+      })();
+    </script>
   </head>
   <body class="bg-[#F8FAFC] text-[#0F172A] antialiased">
     <div id="root"></div>

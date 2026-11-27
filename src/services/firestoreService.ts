@@ -1076,6 +1076,50 @@ export async function saveTrainingRecord(
   }
 }
 
+export interface OfflineIncidentItem {
+  localId: string;
+  horse: Horse;
+  incidentType: StableIncident['incidentType'];
+  description: string;
+  newLocation?: string;
+  createdAtMillis: number;
+}
+
+export function getOfflineIncidents(orgId: string): OfflineIncidentItem[] {
+  try {
+    const raw = localStorage.getItem(`equigestao_offline_incidents_${orgId}`);
+    if (!raw) return [];
+    return JSON.parse(raw) as OfflineIncidentItem[];
+  } catch {
+    return [];
+  }
+}
+
+export function saveOfflineIncidentItem(orgId: string, item: Omit<OfflineIncidentItem, 'localId' | 'createdAtMillis'>): string {
+  const list = getOfflineIncidents(orgId);
+  const localId = makeId('off_oco');
+  list.push({
+    ...item,
+    localId,
+    createdAtMillis: Date.now(),
+  });
+  try {
+    localStorage.setItem(`equigestao_offline_incidents_${orgId}`, JSON.stringify(list));
+  } catch (err) {
+    console.warn('[Offline] Failed to save incident to localStorage:', err);
+  }
+  return localId;
+}
+
+export function removeOfflineIncidentItem(orgId: string, localId: string): void {
+  const list = getOfflineIncidents(orgId).filter((i) => i.localId !== localId);
+  try {
+    localStorage.setItem(`equigestao_offline_incidents_${orgId}`, JSON.stringify(list));
+  } catch (err) {
+    console.warn('[Offline] Failed to update localStorage:', err);
+  }
+}
+
 export async function saveIncident(
   org: Organization,
   user: User,
@@ -1086,6 +1130,10 @@ export async function saveIncident(
     newLocation?: string;
   },
 ): Promise<string> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return saveOfflineIncidentItem(org.id, data);
+  }
+
   const incId = makeId('oco');
   const path = `organizacoes/${org.id}/ocorrencias/${incId}`;
   const actorName = clampStr(user.displayName || user.email || 'Equipe', 100);
@@ -1137,6 +1185,10 @@ export async function saveIncident(
     await batch.commit();
     return incId;
   } catch (error) {
+    const errStr = error instanceof Error ? error.message : String(error);
+    if (errStr.includes('offline') || errStr.includes('network') || errStr.includes('unavailable') || !navigator.onLine) {
+      return saveOfflineIncidentItem(org.id, data);
+    }
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }

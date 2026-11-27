@@ -40,7 +40,7 @@ import { SaudeGtaView } from './components/sections/SaudeGtaView';
 import { TreinosView } from './components/sections/TreinosView';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { computeMostRecentSlotMillis, runCloudBackupToStorage } from './services/backupService';
-import { ensureUserProfile } from './services/firestoreService';
+import { ensureUserProfile, getOfflineIncidents, removeOfflineIncidentItem, saveIncident } from './services/firestoreService';
 import { dispatchWhatsAppReminder } from './services/whatsappService';
 import type {
   AppAlert,
@@ -655,6 +655,50 @@ function EquiGestaoShell() {
     return () => window.clearInterval(timerId);
   }, [user, activeOrg, hydratedOrgId, whatsappReminders, notifyEvent]);
 
+  // 7. Automatic offline incidents sync with localStorage fallback
+  useEffect(() => {
+    if (!activeOrg || !user) return;
+    const syncOfflineIncidents = async () => {
+      if (!navigator.onLine) return;
+      const offlineItems = getOfflineIncidents(activeOrg.id);
+      if (offlineItems.length === 0) return;
+
+      let synced = 0;
+      for (const item of offlineItems) {
+        try {
+          await saveIncident(activeOrg, user, {
+            horse: item.horse,
+            incidentType: item.incidentType,
+            description: item.description,
+            newLocation: item.newLocation,
+          });
+          removeOfflineIncidentItem(activeOrg.id, item.localId);
+          synced++;
+        } catch (err) {
+          console.warn('[OfflineSync] Failed to sync offline incident:', err);
+        }
+      }
+
+      if (synced > 0) {
+        notifyEvent({
+          id: `sync_inc_${Date.now()}`,
+          severity: 'INFO',
+          category: 'ESTOQUE',
+          title: 'Ocorrências offline sincronizadas',
+          detail: `${synced} ocorrência(s) registrada(s) offline foram enviadas com sucesso ao Firestore.`,
+          targetSection: 'ocorrencias',
+        });
+      }
+    };
+
+    window.addEventListener('online', syncOfflineIncidents);
+    void syncOfflineIncidents();
+
+    return () => {
+      window.removeEventListener('online', syncOfflineIncidents);
+    };
+  }, [activeOrg, user, notifyEvent]);
+
   // Prevent background scroll and gesture propagation when mobile drawer is open
   useEffect(() => {
     if (mobileMenuOpen) {
@@ -958,7 +1002,23 @@ function EquiGestaoShell() {
             org={activeOrg}
             user={user}
             horses={horses}
-            incidents={incidents}
+            incidents={[
+              ...(activeOrg ? getOfflineIncidents(activeOrg.id).map((off) => ({
+                id: off.localId,
+                orgId: activeOrg.id,
+                ownerId: activeOrg.ownerId,
+                memberUids: activeOrg.memberUids,
+                horseId: off.horse.id,
+                horseName: off.horse.name,
+                incidentType: off.incidentType,
+                description: `${off.description} [Offline · Pendente de Sincronização]`,
+                newLocation: off.newLocation,
+                reportedBy: user.displayName || user.email || 'Equipe',
+                resolved: false,
+                createdAt: off.createdAtMillis,
+              } as StableIncident)) : []),
+              ...incidents,
+            ]}
             tasks={maintenanceTasks}
           />
         )}

@@ -5,6 +5,13 @@ import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
+
+console.info('[Firebase Diagnostic] Initializing Firebase:', {
+  projectId: firebaseConfig.projectId,
+  authDomain: firebaseConfig.authDomain,
+  hostname: typeof window !== 'undefined' ? window.location.hostname : 'SSR/Node',
+});
+
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 auth.languageCode = 'pt-BR';
