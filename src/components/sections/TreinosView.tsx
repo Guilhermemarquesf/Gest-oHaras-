@@ -1,6 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { Activity, CalendarDays, ChevronLeft, ChevronRight, FileDown, Plus } from 'lucide-react';
+import {
+  Activity,
+  CalendarDays,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  FileDown,
+  FileText,
+  Plus,
+  Search,
+} from 'lucide-react';
 import {
   Bar,
   CartesianGrid,
@@ -21,6 +32,7 @@ import {
   formatDate,
   fromInputDate,
   toInputDate,
+  HORSE_SEX_LABELS,
   TRAINING_KIND_LABELS,
 } from '../../utils/format';
 import { EmptyState, inputClass, labelClass, Modal, SectionHeader } from '../ui/Primitives';
@@ -72,6 +84,13 @@ function formatDurationCompact(totalMinutes: number): string {
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   return h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+}
+
+function formatDateWithWeekday(millis?: number): string {
+  if (!millis) return '—';
+  const d = new Date(millis);
+  const weekdayShort = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][d.getDay()];
+  return `${formatDate(millis)} (${weekdayShort})`;
 }
 
 function getRecentMonthKeys(count: number): string[] {
@@ -185,6 +204,11 @@ export function TreinosView({
   const [savingSchedule, setSavingSchedule] = useState(false);
   const [scheduleError, setScheduleError] = useState('');
   const [open, setOpen] = useState(false);
+
+  const [selectedHistoryHorseId, setSelectedHistoryHorseId] = useState<string>('');
+  const [expandedRecordIds, setExpandedRecordIds] = useState<Set<string>>(new Set());
+  const [historyKindFilter, setHistoryKindFilter] = useState<'TODOS' | TrainingRecordKind>('TODOS');
+  const [historySearch, setHistorySearch] = useState<string>('');
 
   const [horseId, setHorseId] = useState('');
   const [recordKind, setRecordKind] = useState<TrainingRecordKind>('TREINO');
@@ -373,8 +397,119 @@ export function TreinosView({
     void updateTrainingDays(next);
   }
 
-  function openNew(presetDateStr?: string) {
-    setHorseId(horseFilter !== 'TODOS' ? horseFilter : horses[0]?.id || '');
+  const activeHistoryHorseId = useMemo(() => {
+    if (selectedHistoryHorseId && horses.some((h) => h.id === selectedHistoryHorseId)) {
+      return selectedHistoryHorseId;
+    }
+    if (horseFilter !== 'TODOS' && horses.some((h) => h.id === horseFilter)) {
+      return horseFilter;
+    }
+    return horses[0]?.id || '';
+  }, [selectedHistoryHorseId, horseFilter, horses]);
+
+  const activeHistoryHorse = useMemo(
+    () => horses.find((h) => h.id === activeHistoryHorseId) || null,
+    [horses, activeHistoryHorseId],
+  );
+
+  const horseChronologicalRecords = useMemo(() => {
+    if (!activeHistoryHorseId) return [];
+    return records
+      .filter((r) => r.horseId === activeHistoryHorseId)
+      .sort((a, b) => (b.dateMillis || 0) - (a.dateMillis || 0));
+  }, [records, activeHistoryHorseId]);
+
+  const filteredHorseRecords = useMemo(() => {
+    const query = historySearch.trim().toLowerCase();
+    return horseChronologicalRecords.filter((r) => {
+      if (historyKindFilter !== 'TODOS' && r.recordKind !== historyKindFilter) return false;
+      if (query) {
+        const matchModality = (r.modality || '').toLowerCase().includes(query);
+        const matchNotes = (r.notes || '').toLowerCase().includes(query);
+        const matchTrainer = (r.trainerName || '').toLowerCase().includes(query);
+        const matchEvent = (r.eventName || '').toLowerCase().includes(query);
+        const matchPlacement = (r.placement || '').toLowerCase().includes(query);
+        const matchIntensity = (r.intensity || '').toLowerCase().includes(query);
+        if (!matchModality && !matchNotes && !matchTrainer && !matchEvent && !matchPlacement && !matchIntensity) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [horseChronologicalRecords, historyKindFilter, historySearch]);
+
+  const horseHistoryStats = useMemo(() => {
+    let totalMinutes = 0;
+    let totalWorkload = 0;
+    let notesCount = 0;
+    let totalPrizes = 0;
+    let totalEntries = 0;
+    let competitionsCount = 0;
+    let trainingsCount = 0;
+    let highIntensityCount = 0;
+
+    horseChronologicalRecords.forEach((r) => {
+      const mins = Math.max(0, Number(r.durationMinutes) || 0);
+      const factor = getIntensityFactor(r.intensity);
+      totalMinutes += mins;
+      totalWorkload += Math.round(mins * factor);
+      if ((r.notes || '').trim().length > 0) {
+        notesCount += 1;
+      }
+      if (r.recordKind === 'COMPETICAO') {
+        competitionsCount += 1;
+        totalPrizes += Number(r.prizeAmount) || 0;
+        totalEntries += Number(r.entryCost) || 0;
+      } else {
+        trainingsCount += 1;
+      }
+      if (factor >= 2.0) {
+        highIntensityCount += 1;
+      }
+    });
+
+    const totalSessions = horseChronologicalRecords.length;
+    const avgMinutes = totalSessions > 0 ? Math.round(totalMinutes / totalSessions) : 0;
+    const avgWorkload = totalSessions > 0 ? Math.round(totalWorkload / totalSessions) : 0;
+
+    return {
+      totalSessions,
+      trainingsCount,
+      competitionsCount,
+      totalMinutes,
+      totalWorkload,
+      notesCount,
+      totalPrizes,
+      totalEntries,
+      netPrizes: totalPrizes - totalEntries,
+      avgMinutes,
+      avgWorkload,
+      highIntensityCount,
+    };
+  }, [horseChronologicalRecords]);
+
+  function toggleExpandRecord(id: string) {
+    setExpandedRecordIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  }
+
+  function handleExpandAllRecords() {
+    setExpandedRecordIds(new Set(filteredHorseRecords.map((r) => r.id)));
+  }
+
+  function handleCollapseAllRecords() {
+    setExpandedRecordIds(new Set());
+  }
+
+  function openNew(presetDateStr?: string, presetHorseId?: string) {
+    setHorseId(presetHorseId || (horseFilter !== 'TODOS' ? horseFilter : horses[0]?.id || ''));
     setRecordKind('TREINO');
     setModality('Marcha');
     setIntensity('Moderada');
@@ -993,8 +1128,399 @@ export function TreinosView({
         )}
       </div>
 
-      {filtered.length === 0 ? (
-        <EmptyState
+      {/* Visualização Detalhada em Lista Expansível: Histórico Cronológico & Notas Técnicas por Animal */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <FileText className="w-4 h-4 text-[#14532D]" />
+              <h3 className="text-base font-semibold text-slate-900">
+                Histórico Cronológico &amp; Pareceres Técnicos por Cavalo
+              </h3>
+            </div>
+            <p className="text-xs text-slate-500">
+              Linha do tempo expansível com notas técnicas, evolução de intensidade, pareceres de pista e resultados em competições
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <label htmlFor="history-horse-select" className="text-xs font-medium text-slate-600 whitespace-nowrap">
+                Cavalo Selecionado:
+              </label>
+              <select
+                id="history-horse-select"
+                value={activeHistoryHorseId}
+                onChange={(e) => {
+                  setSelectedHistoryHorseId(e.target.value);
+                  setExpandedRecordIds(new Set());
+                }}
+                className={`${inputClass} sm:w-60 font-medium`}
+              >
+                {horses.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name} {h.breed ? `(${h.breed})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {activeHistoryHorse && (
+              <button
+                type="button"
+                onClick={() => openNew(undefined, activeHistoryHorse.id)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#14532D] rounded-lg hover:bg-[#166534] transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Novo Treino para {activeHistoryHorse.name}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Ficha & Indicadores do Animal */}
+        {activeHistoryHorse ? (
+          <div className="space-y-4">
+            <div className="bg-slate-50/70 border border-slate-200 rounded-lg p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-slate-900 text-sm">{activeHistoryHorse.name}</span>
+                  {activeHistoryHorse.registrationNumber && (
+                    <span className="font-mono text-slate-500 text-[11px]">
+                      Reg: {activeHistoryHorse.registrationNumber}
+                    </span>
+                  )}
+                </div>
+                <div className="text-slate-600 space-x-1.5">
+                  <span>Raça: <strong>{activeHistoryHorse.breed || 'Não inf.'}</strong></span>
+                  <span>·</span>
+                  <span>Pelagem: <strong>{activeHistoryHorse.coat || 'Não inf.'}</strong></span>
+                  <span>·</span>
+                  <span>Categoria: <strong>{activeHistoryHorse.category || 'Geral'}</strong></span>
+                  <span>·</span>
+                  <span>Sexo: <strong>{HORSE_SEX_LABELS[activeHistoryHorse.sex] || activeHistoryHorse.sex}</strong></span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-slate-200">
+                <div className="px-2.5 py-1 bg-white border border-slate-200 rounded-md text-slate-700 font-mono tabular-nums">
+                  <span className="text-slate-500 font-sans">Sessões:</span> <strong>{horseHistoryStats.totalSessions}</strong>
+                </div>
+                <div className="px-2.5 py-1 bg-white border border-slate-200 rounded-md text-slate-700 font-mono tabular-nums">
+                  <span className="text-slate-500 font-sans">Tempo:</span> <strong>{formatDurationCompact(horseHistoryStats.totalMinutes)}</strong>
+                </div>
+                <div className="px-2.5 py-1 bg-white border border-slate-200 rounded-md text-slate-700 font-mono tabular-nums">
+                  <span className="text-slate-500 font-sans">Carga:</span> <strong className="text-[#14532D]">{horseHistoryStats.totalWorkload} pts</strong>
+                </div>
+                <div className="px-2.5 py-1 bg-white border border-slate-200 rounded-md text-slate-700 font-mono tabular-nums">
+                  <span className="text-slate-500 font-sans">Notas:</span> <strong className="text-emerald-700">{horseHistoryStats.notesCount}</strong>
+                </div>
+                {horseHistoryStats.totalPrizes > 0 && (
+                  <div className="px-2.5 py-1 bg-emerald-50 border border-emerald-200 rounded-md text-emerald-800 font-mono tabular-nums">
+                    <span className="text-emerald-700 font-sans">Prêmios:</span> <strong>{formatCurrency(horseHistoryStats.totalPrizes)}</strong>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Barra de Busca, Filtro de Tipo e Controles de Expansão */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative min-w-48 sm:w-64">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Filtrar notas, modalidade, treinador..."
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#14532D]/20 focus:border-[#14532D]"
+                  />
+                </div>
+
+                <div className="inline-flex items-center gap-1 p-0.5 bg-slate-100 rounded-lg">
+                  {(['TODOS', 'TREINO', 'COMPETICAO'] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setHistoryKindFilter(k)}
+                      className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                        historyKindFilter === k ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {k === 'TODOS'
+                        ? `Todos (${horseChronologicalRecords.length})`
+                        : k === 'TREINO'
+                          ? `Treinos (${horseHistoryStats.trainingsCount})`
+                          : `Provas (${horseHistoryStats.competitionsCount})`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-slate-500 font-mono tabular-nums">
+                  {filteredHorseRecords.length} {filteredHorseRecords.length === 1 ? 'registro' : 'registros'}
+                </span>
+                <span className="text-slate-300">·</span>
+                <button
+                  type="button"
+                  onClick={handleExpandAllRecords}
+                  disabled={filteredHorseRecords.length === 0}
+                  className="px-2 py-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Expandir Todos
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCollapseAllRecords}
+                  disabled={expandedRecordIds.size === 0}
+                  className="px-2 py-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Recolher Todos
+                </button>
+              </div>
+            </div>
+
+            {/* Lista Cronológica Expansível */}
+            {filteredHorseRecords.length === 0 ? (
+              <div className="border border-dashed border-slate-200 rounded-lg p-8 text-center space-y-2">
+                <p className="text-sm font-medium text-slate-700">
+                  {horseChronologicalRecords.length === 0
+                    ? `Nenhum treino ou prova registrado para ${activeHistoryHorse.name}`
+                    : 'Nenhum registro corresponde aos filtros selecionados'}
+                </p>
+                <p className="text-xs text-slate-500">
+                  {horseChronologicalRecords.length === 0
+                    ? 'Clique no botão abaixo para adicionar a primeira sessão de treino ou participação em prova com anotações técnicas.'
+                    : 'Tente alterar a busca textual ou o filtro de categoria.'}
+                </p>
+                {horseChronologicalRecords.length === 0 && (
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      onClick={() => openNew(undefined, activeHistoryHorse.id)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#14532D] rounded-lg hover:bg-[#166534] transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Registrar Primeiro Treino
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {filteredHorseRecords.map((r) => {
+                  const isExpanded = expandedRecordIds.has(r.id);
+                  const factor = getIntensityFactor(r.intensity);
+                  const workloadPts = Math.round((Number(r.durationMinutes) || 0) * factor);
+                  const hasNotes = Boolean((r.notes || '').trim());
+
+                  return (
+                    <div
+                      key={r.id}
+                      className={`border rounded-lg transition-colors overflow-hidden ${
+                        isExpanded
+                          ? 'border-[#14532D]/40 bg-white shadow-xs'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      {/* Linha Resumo Clicável */}
+                      <button
+                        type="button"
+                        onClick={() => toggleExpandRecord(r.id)}
+                        className="w-full p-3 text-left flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-50/50 transition-colors cursor-pointer"
+                      >
+                        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 text-xs">
+                          {/* Data e Dia da Semana */}
+                          <span className="font-mono tabular-nums font-semibold text-slate-900">
+                            {formatDateWithWeekday(r.dateMillis)}
+                          </span>
+
+                          <span className="text-slate-300">·</span>
+
+                          {/* Tipo */}
+                          <span
+                            className={`px-2 py-0.5 text-[11px] font-semibold rounded ${
+                              r.recordKind === 'COMPETICAO'
+                                ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            }`}
+                          >
+                            {r.recordKind === 'COMPETICAO' ? 'Competição' : 'Treino'}
+                          </span>
+
+                          {/* Modalidade */}
+                          <span className="font-semibold text-slate-800">{r.modality}</span>
+
+                          <span className="text-slate-300">·</span>
+
+                          {/* Duração / Intensidade ou Prova */}
+                          {r.recordKind === 'COMPETICAO' ? (
+                            <span className="text-slate-700">
+                              {r.eventName || 'Prova'} {r.placement ? `(${r.placement})` : ''}
+                            </span>
+                          ) : (
+                            <span className="text-slate-600 font-mono tabular-nums">
+                              {r.durationMinutes} min · {r.intensity} ({factor.toFixed(1)}x)
+                            </span>
+                          )}
+
+                          {/* Treinador */}
+                          {r.trainerName && (
+                            <>
+                              <span className="text-slate-300">·</span>
+                              <span className="text-slate-500">
+                                Treinador: <span className="text-slate-700">{r.trainerName}</span>
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-between md:justify-end gap-3 text-xs shrink-0">
+                          {/* Indicador de Nota Técnica */}
+                          {hasNotes ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-emerald-800 bg-emerald-50/70 border border-emerald-200 rounded">
+                              <FileText className="w-3 h-3 text-emerald-700" />
+                              Nota Técnica
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">Sem nota</span>
+                          )}
+
+                          {/* Pts de Carga ou Premiação */}
+                          <div className="font-mono tabular-nums font-semibold text-right min-w-16">
+                            {r.recordKind === 'COMPETICAO' ? (
+                              r.prizeAmount > 0 ? (
+                                <span className="text-emerald-700">{formatCurrency(r.prizeAmount)}</span>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )
+                            ) : (
+                              <span className="text-slate-700">{workloadPts} pts</span>
+                            )}
+                          </div>
+
+                          <div className="p-1 text-slate-400 hover:text-slate-700">
+                            {isExpanded ? (
+                              <ChevronUp className="w-4 h-4 text-slate-600" />
+                            ) : (
+                              <ChevronDown className="w-4 h-4 text-slate-500" />
+                            )}
+                          </div>
+                        </div>
+                      </button>
+
+                      {/* Gaveta de Detalhes Expansível */}
+                      {isExpanded && (
+                        <div className="px-4 pb-4 pt-2 border-t border-slate-100 bg-slate-50/40 space-y-3.5">
+                          {/* Bloco de Parecer Técnico & Notas */}
+                          <div className="space-y-1.5">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                              <FileText className="w-3.5 h-3.5 text-[#14532D]" />
+                              <span>Parecer Técnico &amp; Observações Clínico-Comportamentais</span>
+                            </div>
+
+                            {hasNotes ? (
+                              <div className="bg-white border border-slate-200 rounded-lg p-3.5 text-xs text-slate-800 leading-relaxed font-sans whitespace-pre-line shadow-2xs">
+                                {r.notes}
+                              </div>
+                            ) : (
+                              <div className="bg-white border border-dashed border-slate-200 rounded-lg p-3 text-xs text-slate-500 italic">
+                                Nenhuma anotação técnica ou comportamento de pista registrado para esta sessão.
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Parâmetros Técnicos Estruturados */}
+                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+                            <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                              <span className="text-[11px] text-slate-500 block">Tipo de Registro</span>
+                              <strong className="text-slate-900">
+                                {r.recordKind === 'COMPETICAO' ? 'Prova / Competição' : 'Treino de Rotina'}
+                              </strong>
+                            </div>
+
+                            <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                              <span className="text-[11px] text-slate-500 block">Modalidade</span>
+                              <strong className="text-slate-900">{r.modality}</strong>
+                            </div>
+
+                            <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                              <span className="text-[11px] text-slate-500 block">Volume / Duração</span>
+                              <strong className="font-mono tabular-nums text-slate-900">{r.durationMinutes} minutos</strong>
+                            </div>
+
+                            <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                              <span className="text-[11px] text-slate-500 block">Intensidade / Fator</span>
+                              <strong className="text-slate-900">
+                                {r.intensity} ({factor.toFixed(1)}x)
+                              </strong>
+                            </div>
+
+                            <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                              <span className="text-[11px] text-slate-500 block">Carga de Trabalho</span>
+                              <strong className="font-mono tabular-nums text-[#14532D]">{workloadPts} pts</strong>
+                            </div>
+
+                            <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                              <span className="text-[11px] text-slate-500 block">Treinador / Resp.</span>
+                              <strong className="text-slate-900 truncate block">{r.trainerName || '—'}</strong>
+                            </div>
+                          </div>
+
+                          {/* Detalhes Financeiros / Competição se aplicável */}
+                          {r.recordKind === 'COMPETICAO' && (
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs pt-1">
+                              <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                                <span className="text-[11px] text-slate-500 block">Nome do Evento</span>
+                                <strong className="text-slate-900">{r.eventName || '—'}</strong>
+                              </div>
+                              <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                                <span className="text-[11px] text-slate-500 block">Colocação</span>
+                                <strong className="text-slate-900">{r.placement || 'Participação'}</strong>
+                              </div>
+                              <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                                <span className="text-[11px] text-slate-500 block">Premiação Bruta</span>
+                                <strong className="font-mono tabular-nums text-emerald-700">
+                                  {formatCurrency(r.prizeAmount)}
+                                </strong>
+                              </div>
+                              <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                                <span className="text-[11px] text-slate-500 block">Custo de Inscrição</span>
+                                <strong className="font-mono tabular-nums text-slate-700">
+                                  {formatCurrency(r.entryCost)}
+                                </strong>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="border border-dashed border-slate-200 rounded-lg p-8 text-center text-xs text-slate-500">
+            Nenhum cavalo cadastrado no plantel para exibir histórico individual.
+          </div>
+        )}
+      </div>
+
+      {/* Tabela Consolidada de Treinos & Provas */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-slate-900">
+            Tabela Consolidada de Treinos &amp; Provas
+          </h3>
+          <span className="text-xs text-slate-500 font-mono tabular-nums">
+            {filtered.length} registro(s) encontrado(s)
+          </span>
+        </div>
+
+        {filtered.length === 0 ? (
+          <EmptyState
           title="Nenhum treino ou prova registrado"
           description="Registre sessões de trabalho diário ou resultados em provas e exposições."
           actionLabel="Registrar Treino / Prova"
@@ -1046,6 +1572,7 @@ export function TreinosView({
           </div>
         </div>
       )}
+      </div>
 
       <Modal open={open} onClose={() => setOpen(false)} title="Registrar Treino ou Competição">
         <form onSubmit={handleSave} className="space-y-4">
