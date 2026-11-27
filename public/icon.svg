@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#166534" />
+      <stop offset="100%" stop-color="#14532D" />
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE047" />
+      <stop offset="100%" stop-color="#CA8A04" />
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000000" flood-opacity="0.3" />
+    </filter>
+  </defs>
+
+  <!-- Background rounded canvas -->
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+
+  <!-- Outer subtle circular ring -->
+  <circle cx="256" cy="256" r="184" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="4" />
+
+  <!-- Horseshoe Emblem -->
+  <g filter="url(#shadow)">
+    <!-- Horseshoe Arch -->
+    <path d="M 170 360 C 145 320 130 265 130 215 C 130 145 185 90 256 90 C 327 90 382 145 382 215 C 382 265 367 320 342 360 L 305 342 C 325 308 338 262 338 215 C 338 170 300 134 256 134 C 212 134 174 170 174 215 C 174 262 187 308 207 342 Z" fill="url(#goldGrad)" />
+    
+    <!-- Left Heel Cleat -->
+    <rect x="156" y="340" width="48" height="24" rx="6" transform="rotate(-20 180 352)" fill="url(#goldGrad)" />
+    <!-- Right Heel Cleat -->
+    <rect x="308" y="340" width="48" height="24" rx="6" transform="rotate(20 332 352)" fill="url(#goldGrad)" />
+
+    <!-- Horseshoe Nail Holes -->
+    <circle cx="165" cy="180" r="7" fill="#14532D" />
+    <circle cx="158" cy="235" r="7" fill="#14532D" />
+    <circle cx="168" cy="290" r="7" fill="#14532D" />
+    <circle cx="347" cy="180" r="7" fill="#14532D" />
+    <circle cx="354" cy="235" r="7" fill="#14532D" />
+    <circle cx="344" cy="290" r="7" fill="#14532D" />
+
+    <!-- Center Horse Head Silhouette -->
+    <path d="M 230 185 C 240 175 255 170 268 178 C 274 182 284 195 288 208 C 291 216 295 224 300 230 C 304 235 298 244 290 242 C 283 240 278 234 274 230 C 270 236 265 244 262 254 C 258 266 262 280 270 292 C 260 292 252 286 248 276 C 242 262 245 248 248 236 C 243 240 236 248 230 258 C 224 268 220 280 218 292 C 214 274 218 250 226 230 C 230 220 235 210 230 198 Z" fill="#F8FAFC" />
+
+    <!-- Star Emblem Center -->
+    <polygon points="256,238 262,256 280,256 266,267 271,284 256,273 241,284 246,267 232,256 250,256" fill="url(#goldGrad)" />
+  </g>
+</svg>

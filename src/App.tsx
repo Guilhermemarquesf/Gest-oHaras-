@@ -25,6 +25,8 @@ import {
   ToastContainer,
   useAlertNotifications,
 } from './components/NotificationCenter';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { BackupsView } from './components/sections/BackupsView';
 import { ClientesPensaoView } from './components/sections/ClientesPensaoView';
 import { DashboardView } from './components/sections/DashboardView';
@@ -653,6 +655,29 @@ function EquiGestaoShell() {
     return () => window.clearInterval(timerId);
   }, [user, activeOrg, hydratedOrgId, whatsappReminders, notifyEvent]);
 
+  // Prevent background scroll and gesture propagation when mobile drawer is open
+  useEffect(() => {
+    if (mobileMenuOpen) {
+      document.body.style.overflow = 'hidden';
+      document.body.style.touchAction = 'none';
+    } else {
+      document.body.style.overflow = '';
+      document.body.style.touchAction = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+      document.body.style.touchAction = '';
+    };
+  }, [mobileMenuOpen]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
@@ -694,21 +719,24 @@ function EquiGestaoShell() {
   const visibleNav = navItems.filter((item) => !item.hidden);
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[#F8FAFC] flex flex-col lg:flex-row w-full max-w-full overflow-x-hidden">
       {/* Mobile Header */}
-      <header className="lg:hidden sticky top-0 z-30 bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between gap-4">
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen(true)}
-          aria-label="Abrir menu"
-          className="p-2 text-slate-700 border border-slate-200 rounded-lg cursor-pointer"
-        >
-          <Menu className="w-5 h-5" />
-        </button>
-        <span className="font-semibold text-base text-slate-900 truncate" style={{ fontFamily: 'var(--font-display)' }}>
-          EquiGestão Pro
-        </span>
-        <div className="flex items-center gap-1.5">
+      <header className="lg:hidden sticky top-0 z-30 bg-white border-b border-slate-200 px-3 py-2.5 flex items-center justify-between gap-2.5 w-full max-w-full">
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Abrir menu"
+            className="p-2 text-slate-700 border border-slate-200 rounded-lg cursor-pointer shrink-0 hover:bg-slate-50"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+          <span className="font-semibold text-base text-slate-900 truncate" style={{ fontFamily: 'var(--font-display)' }}>
+            EquiGestão Pro
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <PWAInstallButton compact />
           <NotificationControls
             permission={pushPermission}
             pushEnabled={pushEnabled}
@@ -730,12 +758,12 @@ function EquiGestaoShell() {
 
       {/* Mobile Drawer Overlay */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden flex">
+        <div className="fixed inset-0 z-50 lg:hidden flex touch-none">
           <div
-            className="fixed inset-0 bg-slate-950/40"
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative w-72 max-w-[85vw] bg-white border-r border-slate-200 flex flex-col h-full z-10">
+          <aside className="relative w-72 max-w-[85vw] bg-white border-r border-slate-200 flex flex-col h-full z-10 overscroll-contain shadow-2xl">
             <div className="p-5 border-b border-slate-200 flex items-center justify-between">
               <div>
                 <p className="text-lg font-bold text-slate-900" style={{ fontFamily: 'var(--font-display)' }}>
@@ -751,7 +779,7 @@ function EquiGestaoShell() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+            <nav className="flex-1 p-3 space-y-1 overflow-y-auto overscroll-contain">
               {visibleNav.map((item) => {
                 const Icon = item.icon;
                 const active = section === item.id;
@@ -776,6 +804,7 @@ function EquiGestaoShell() {
               })}
             </nav>
             <div className="p-4 border-t border-slate-200 space-y-3">
+              <PWAInstallButton />
               <NotificationControls
                 permission={pushPermission}
                 pushEnabled={pushEnabled}
@@ -834,6 +863,7 @@ function EquiGestaoShell() {
         </nav>
 
         <div className="p-4 border-t border-slate-200 space-y-3">
+          <PWAInstallButton />
           <NotificationControls
             permission={pushPermission}
             pushEnabled={pushEnabled}
@@ -859,7 +889,7 @@ function EquiGestaoShell() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+      <main className="flex-1 min-w-0 p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto overflow-x-hidden">
         {section === 'dashboard' && (
           <DashboardView
             org={activeOrg}
@@ -971,6 +1001,7 @@ function EquiGestaoShell() {
           />
         )}
       </main>
+      <OfflineIndicator />
       <ToastContainer toasts={toasts} onDismiss={dismissToast} onNavigate={setSection} />
     </div>
   );

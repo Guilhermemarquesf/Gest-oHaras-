@@ -969,11 +969,12 @@ export function TreinosView({
             </p>
           </div>
         ) : (
-          <div className="border border-slate-200 rounded-lg overflow-hidden">
-            <div
-              className="grid bg-slate-50 border-b border-slate-200"
-              style={{ gridTemplateColumns: `repeat(${visibleWeekdays.length}, minmax(0, 1fr))` }}
-            >
+          <div className="border border-slate-200 rounded-lg overflow-x-auto touch-pan-x">
+            <div className="min-w-[560px] lg:min-w-0">
+              <div
+                className="grid bg-slate-50 border-b border-slate-200"
+                style={{ gridTemplateColumns: `repeat(${visibleWeekdays.length}, minmax(0, 1fr))` }}
+              >
               {visibleWeekdays.map((w) => {
                 const isWorkday = trainingDaysSet.has(w.day);
                 return (
@@ -1063,6 +1064,7 @@ export function TreinosView({
                 })}
               </div>
             ))}
+            </div>
           </div>
         )}
 

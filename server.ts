@@ -362,7 +362,29 @@ async function startServer() {
     });
   });
 
+  // PWA Service Worker & Manifest routes with correct headers
+  app.get('/sw.js', (_req, res) => {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Service-Worker-Allowed', '/');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    const swPath =
+      process.env.NODE_ENV === 'production'
+        ? path.resolve(__dirname, 'dist/sw.js')
+        : path.resolve(__dirname, 'public/sw.js');
+    res.sendFile(swPath);
+  });
+
+  app.get('/manifest.json', (_req, res) => {
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    const manifestPath =
+      process.env.NODE_ENV === 'production'
+        ? path.resolve(__dirname, 'dist/manifest.json')
+        : path.resolve(__dirname, 'public/manifest.json');
+    res.sendFile(manifestPath);
+  });
+
   if (process.env.NODE_ENV !== 'production') {
+    app.use(express.static(path.resolve(__dirname, 'public')));
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
